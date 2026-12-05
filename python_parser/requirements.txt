@@ -1,0 +1,2 @@
+gem-dota==0.15.0
+zstandard>=0.23,<1
