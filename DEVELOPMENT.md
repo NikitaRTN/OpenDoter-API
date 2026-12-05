@@ -10,7 +10,9 @@ These endpoints check HTTP-server liveness only, not OpenDota connectivity or pa
 
 The API is not the PHP frontend. Start `run-all.bat` in the OpenDoter site repository and use the exact site URL printed by its launcher. The launcher can select another port if Windows reserves port 8000.
 
-Regression tests (standard library only, no external API requests):
+Replay parsing uses the Python parser by default (`pip install -r python_parser/requirements.txt`). Set `OPENDOTER_PARSER=legacy` to use the Java + Node.js pipeline instead; see README.
+
+Regression tests (no external API requests; the Python parser tests need `python_parser/requirements.txt`):
 
 ```bash
 python -m unittest discover -s tests -v

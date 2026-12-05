@@ -14,9 +14,10 @@ from .parser_process import ensure_parser
 from .replays import unpack_replay
 from .utils import download, log, read_json, write_json
 
-# Replay parser: "legacy" (Java + Node.js, default) or "python" (python_parser/, experimental).
-# In "python" mode any failure falls back to the legacy pipeline for that match.
-PARSER_MODE = os.environ.get("OPENDOTER_PARSER", "legacy").strip().lower()
+# Replay parser: "python" (python_parser/, default) or "legacy" (Java + Node.js).
+# In "python" mode any failure falls back to the legacy pipeline for that match,
+# which only works if Java/Maven and Node.js are installed.
+PARSER_MODE = os.environ.get("OPENDOTER_PARSER", "python").strip().lower()
 
 
 def build_blob_python(match_id, dem_path, blob_path):
@@ -152,7 +153,8 @@ def build_blob(match_id, jsonl_path, blob_path):
 def refresh_teamfight_details(match_id, folder, blob_path):
     """Rebuild fights from saved replay events without risking the cached blob."""
     jsonl_path = folder / "parsed.jsonl"
-    if not jsonl_path.is_file():
+    dem_path = folder / f"{match_id}.dem"
+    if not jsonl_path.is_file() and not dem_path.is_file():
         raise RuntimeError("Сохранённый журнал реплея недоступен; обновить хронологию автоматически не удалось.")
     old = read_json(blob_path)
     if not isinstance(old, dict) or not isinstance(old.get("teamfights"), list):
@@ -162,7 +164,10 @@ def refresh_teamfight_details(match_id, folder, blob_path):
         with tempfile.NamedTemporaryFile(dir=folder, prefix="teamfights-build-", suffix=".tmp", delete=False) as f:
             build_path = Path(f.name)
         temporary.append(build_path)
-        build_blob(match_id, jsonl_path, build_path)
+        if jsonl_path.is_file():
+            build_blob(match_id, jsonl_path, build_path)
+        else:
+            build_blob_python(match_id, dem_path, build_path)
         rebuilt = read_json(build_path)
         fights = rebuilt.get("teamfights") if isinstance(rebuilt, dict) else None
         if (not isinstance(fights, list) or (old["teamfights"] and not fights)

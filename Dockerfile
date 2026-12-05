@@ -1,18 +1,21 @@
-FROM maven:3.9.12-eclipse-temurin-21-noble
+# OpenDoter API server with the Python replay parser (default).
+# No Java, Maven or Node.js is needed. The legacy Java parser image is in Dockerfile.java-legacy.
+FROM python:3.13-slim
 
-# Install bzip2 for decompression without interactive prompts
-RUN apt-get update \
- && apt-get install -y --no-install-recommends bzip2 \
- && rm -rf /var/lib/apt/lists/*
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    OPENDOTER_PARSER=python \
+    PORT=8080
 
-# Install nodejs for log processing
-# ARG NODE_VERSION=20.10.0
-# ARG TARGETPLATFORM
-# RUN if [ "$TARGETPLATFORM" = "linux/arm64" ]; then ARCH="arm64"; else ARCH="x64"; fi \
-#  && curl https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-$ARCH.tar.gz | tar -xz -C /usr/local --strip-components 1
+WORKDIR /app
+COPY requirements.txt python_parser/requirements.txt /tmp/req/
+RUN pip install --no-cache-dir -r /tmp/req/requirements.txt \
+ && pip install --no-cache-dir -r /tmp/req/python_parser/requirements.txt \
+ && rm -rf /tmp/req
 
-WORKDIR /usr/src/parser
-ADD . /usr/src/parser
-RUN mvn -q -f /usr/src/parser/pom.xml clean install -U
+COPY server.py constants_*.json ./
+COPY server_modules ./server_modules
+COPY python_parser ./python_parser
 
-CMD ["java", "-jar", "/usr/src/parser/target/stats-0.1.0.jar", "5600"]
+EXPOSE 8080
+CMD ["python", "server.py"]

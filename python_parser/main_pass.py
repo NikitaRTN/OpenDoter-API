@@ -66,7 +66,7 @@ def wards(match, clock, hero_slot, slot_to_ps, end_tick=None):
         # a ward still standing when the game ended has no removal event
         if left_tick is not None and (end_tick is None or left_tick <= end_tick):
             left = {"time": clock.time(left_tick), "type": kind + "_left_log", **base, "entityleft": True}
-            if w.get("left_attacker"):
+            if w.get("killed_tick") and w.get("left_attacker"):  # expiry has no attacker
                 left["attackername"] = w["left_attacker"]
             logs[kind + "_left_log"].append(left)
     for logs in out.values():
@@ -201,8 +201,11 @@ def build(dem_path):
             "lh_t": p.get("lh_t_min") or [], "dn_t": p.get("dn_t_min") or [],
             "gold_t": p.get("gold_t_min") or [], "xp_t": p.get("xp_t_min") or [],
             "item_uses": {k[5:] if k.startswith("item_") else k: v for k, v in (p.get("item_uses") or {}).items()},
+            # deaths that pop Aegis / reincarnate are not kills; tower/creep-finished kills are credited
+            # as Valve does (can be one more than the combat-log "killed" counts)
             "kills_log": [{"time": e["game_time_s"], "key": e["target_name"]} for e in p.get("kills_log") or []
-                          if e.get("target_is_hero") and not e.get("target_is_illusion")],
+                          if e.get("target_is_hero") and not e.get("target_is_illusion")
+                          and not e.get("will_reincarnate")],
             "runes_log": [{"time": e["game_time_s"], "key": str(e["rune_type"])} for e in p.get("runes_log") or []],
             "buyback_log": [{"time": e["game_time_s"], "slot": s, "type": "buyback_log", "player_slot": slot_to_ps[s]}
                             for e in p.get("buyback_log") or []],
