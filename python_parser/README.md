@@ -1,8 +1,17 @@
-# Python parser (experimental, intermediate version)
+# Python parser (experimental, opt-in)
 
 Goal: replace the Java parser (`src/main/java`) and the Node.js processors
-(`processors/`) with Python. **The old pipeline is still the production path and
-is not changed or disabled.** Nothing here is wired into `server.py`.
+(`processors/`) with Python. **The old pipeline is still the default production path
+and is not changed or disabled.**
+
+Opt in on the API server with `OPENDOTER_PARSER=python` (needs `pip install -r
+python_parser/requirements.txt`). In that mode `parse_match` builds the match blob with
+`python_parser.blob.build_blob`; on any error it falls back to Java + Node.js for that
+match. Standalone: `python -m python_parser.blob replay.dem MATCH_ID out.json`.
+
+Known gaps in python mode: "refresh teamfights" still needs `parsed.jsonl` from the
+legacy parser; purchase `charges` (e.g. 2x mango) are not reported; draft timings and
+cosmetics stay empty (as in the old output).
 
 ## Parts
 

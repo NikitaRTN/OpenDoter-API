@@ -14,6 +14,18 @@ from .parser_process import ensure_parser
 from .replays import unpack_replay
 from .utils import download, log, read_json, write_json
 
+# Replay parser: "legacy" (Java + Node.js, default) or "python" (python_parser/, experimental).
+# In "python" mode any failure falls back to the legacy pipeline for that match.
+PARSER_MODE = os.environ.get("OPENDOTER_PARSER", "legacy").strip().lower()
+
+
+def build_blob_python(match_id, dem_path, blob_path):
+    from python_parser.blob import build_blob as py_build_blob
+    blob = py_build_blob(dem_path, match_id)
+    tmp = blob_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(blob, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    os.replace(tmp, blob_path)
+
 parse_locks = {}
 parse_status = {}
 
@@ -200,6 +212,15 @@ def parse_match(match_id, refresh_teamfights=False):
         if not dem_path.exists():
             parse_status[match_id] = {"state": "running", "message": "Decompressing replay"}
             unpack_replay(bz2_path, dem_path)
+        if PARSER_MODE == "python":
+            parse_status[match_id] = {"state": "running", "message": "Parsing replay (Python)"}
+            try:
+                build_blob_python(match_id, dem_path, blob_path)
+                parse_status[match_id] = {"state": "done", "message": "Done"}
+                _refresh_players_index_after_parse(match_id)
+                return
+            except Exception as exc:
+                log(f"python parser failed for {match_id}, falling back to legacy: {exc}")
         if not jsonl_path.exists():
             parse_status[match_id] = {"state": "running", "message": "Parsing replay"}
             post_dem_to_parser(dem_path, jsonl_path)
