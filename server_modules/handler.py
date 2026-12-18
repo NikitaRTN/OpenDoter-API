@@ -112,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
                 "service": "OpenDoter API",
                 "status": "ok",
                 "health": "/health",
-                "message": "This is the API, not the PHP site. Start run-all.bat in the OpenDoter site repository and use the site URL printed there.",
+                "message": "This is the API, not the web site. Start run-all.bat in the OpenDoter repository and use the site URL printed there.",
             })
             return
 

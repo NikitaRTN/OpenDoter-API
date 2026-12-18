@@ -1,31 +1,15 @@
 import json
-import os
-import tempfile
-from pathlib import Path
-import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
 
-from .config import DATA_DIR, PARSER_PORT, ROOT
+from python_parser import parse_replay_to_blob, refresh_teamfights_from_replay
+
+from .config import DATA_DIR
 from .constants import ensure_constants
-from .parser_process import ensure_parser
 from .replays import unpack_replay
 from .utils import download, log, read_json, write_json
-
-# Replay parser: "python" (python_parser/, default) or "legacy" (Java + Node.js).
-# In "python" mode any failure falls back to the legacy pipeline for that match,
-# which only works if Java/Maven and Node.js are installed.
-PARSER_MODE = os.environ.get("OPENDOTER_PARSER", "python").strip().lower()
-
-
-def build_blob_python(match_id, dem_path, blob_path):
-    from python_parser.blob import build_blob as py_build_blob
-    blob = py_build_blob(dem_path, match_id)
-    tmp = blob_path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(blob, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, blob_path)
 
 parse_locks = {}
 parse_status = {}
@@ -128,64 +112,16 @@ def get_replay_url(match_id, folder, auto_request=True):
         raise RuntimeError(f"Failed to fetch match metadata: {e}")
 
 
-def post_dem_to_parser(dem_path, jsonl_path):
-    import http.client
-    ensure_parser()
-    conn = http.client.HTTPConnection("127.0.0.1", PARSER_PORT, timeout=900)
-    with dem_path.open("rb") as file:
-        conn.request("POST", "/", body=file.read(), headers={"Content-Type": "application/octet-stream"})
-    response = conn.getresponse()
-    payload = response.read()
-    conn.close()
-    if response.status >= 400:
-        raise RuntimeError(f"Parser HTTP {response.status}: {payload[:500]!r}")
-    jsonl_path.write_bytes(payload)
-
-
-def build_blob(match_id, jsonl_path, blob_path):
-    command = ["node", str(ROOT / "processors" / "createParsedDataBlob.mjs"), str(match_id)]
-    with jsonl_path.open("rb") as stdin, blob_path.open("wb") as stdout:
-        result = subprocess.run(command, cwd=ROOT, stdin=stdin, stdout=stdout, stderr=subprocess.PIPE)
-    if result.returncode:
-        raise RuntimeError(result.stderr.decode("utf-8", "replace"))
+def build_blob_from_dem(match_id, dem_path, blob_path):
+    """Parse a .dem replay directly into parsed_blob.json using pure Python (gem-dota)."""
+    blob = parse_replay_to_blob(match_id, dem_path)
+    write_json(blob_path, blob)
 
 
 def refresh_teamfight_details(match_id, folder, blob_path):
-    """Rebuild fights from saved replay events without risking the cached blob."""
-    jsonl_path = folder / "parsed.jsonl"
+    """Rebuild fights atomically from the saved .dem file using pure Python."""
     dem_path = folder / f"{match_id}.dem"
-    if not jsonl_path.is_file() and not dem_path.is_file():
-        raise RuntimeError("Сохранённый журнал реплея недоступен; обновить хронологию автоматически не удалось.")
-    old = read_json(blob_path)
-    if not isinstance(old, dict) or not isinstance(old.get("teamfights"), list):
-        raise RuntimeError("В сохранённом разборе нет списка командных боёв.")
-    temporary = []
-    try:
-        with tempfile.NamedTemporaryFile(dir=folder, prefix="teamfights-build-", suffix=".tmp", delete=False) as f:
-            build_path = Path(f.name)
-        temporary.append(build_path)
-        if jsonl_path.is_file():
-            build_blob(match_id, jsonl_path, build_path)
-        else:
-            build_blob_python(match_id, dem_path, build_path)
-        rebuilt = read_json(build_path)
-        fights = rebuilt.get("teamfights") if isinstance(rebuilt, dict) else None
-        if (not isinstance(fights, list) or (old["teamfights"] and not fights)
-                or any(not isinstance(f, dict) or f.get("actions_version") != 1
-                       or not isinstance(f.get("actions"), list) for f in fights)):
-            raise RuntimeError("Не удалось восстановить командные бои из журнала.")
-        old["teamfights"] = fights
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder,
-                                         prefix="teamfights-commit-", suffix=".tmp", delete=False) as f:
-            commit_path = Path(f.name)
-            temporary.append(commit_path)
-            json.dump(old, f, ensure_ascii=False, separators=(",", ":"))
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(commit_path, blob_path)
-    finally:
-        for path in temporary:
-            path.unlink(missing_ok=True)
+    refresh_teamfights_from_replay(match_id, dem_path, blob_path)
 
 
 def parse_match(match_id, refresh_teamfights=False):
@@ -210,27 +146,14 @@ def parse_match(match_id, refresh_teamfights=False):
         replay_url = get_replay_url(match_id, folder)
         bz2_path = folder / f"{match_id}.dem.bz2"
         dem_path = folder / f"{match_id}.dem"
-        jsonl_path = folder / "parsed.jsonl"
-        if not bz2_path.exists():
+        if not bz2_path.exists() and not dem_path.exists():
             parse_status[match_id] = {"state": "running", "message": "Downloading replay"}
             download(replay_url, bz2_path)
         if not dem_path.exists():
             parse_status[match_id] = {"state": "running", "message": "Decompressing replay"}
             unpack_replay(bz2_path, dem_path)
-        if PARSER_MODE == "python":
-            parse_status[match_id] = {"state": "running", "message": "Parsing replay (Python)"}
-            try:
-                build_blob_python(match_id, dem_path, blob_path)
-                parse_status[match_id] = {"state": "done", "message": "Done"}
-                _refresh_players_index_after_parse(match_id)
-                return
-            except Exception as exc:
-                log(f"python parser failed for {match_id}, falling back to legacy: {exc}")
-        if not jsonl_path.exists():
-            parse_status[match_id] = {"state": "running", "message": "Parsing replay"}
-            post_dem_to_parser(dem_path, jsonl_path)
-        parse_status[match_id] = {"state": "running", "message": "Building parsed blob"}
-        build_blob(match_id, jsonl_path, blob_path)
+        parse_status[match_id] = {"state": "running", "message": "Parsing replay (Python)"}
+        build_blob_from_dem(match_id, dem_path, blob_path)
         parse_status[match_id] = {"state": "done", "message": "Done"}
         _refresh_players_index_after_parse(match_id)
 

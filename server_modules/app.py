@@ -25,5 +25,5 @@ def main():
         server = APIHTTPServer(("0.0.0.0", WEB_PORT), Handler)
     except OSError as exc:
         raise SystemExit(f"Cannot start OpenDoter API on port {WEB_PORT}: {exc}. Stop the previous OpenDoter API instance or choose another PORT.") from exc
-    log(f"OpenDoter API: http://localhost:{WEB_PORT}/ (health: /health). The PHP site is a separate server.")
+    log(f"OpenDoter API: http://localhost:{WEB_PORT}/ (health: /health). Pure-Python server & parser (gem-dota).")
     server.serve_forever()

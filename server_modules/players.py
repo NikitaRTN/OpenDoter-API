@@ -1,7 +1,7 @@
 """
 Прокси-эндпоинты профилей игроков.
 
-PHP-фронтенд не умеет ходить в OpenDota напрямую (нет ext/openssl), поэтому
+Python-фронтенд ходит в OpenDota через локальный API-прокси, поэтому
 этот модуль вытягивает данные с api.opendota.com и кэширует на диск, чтобы
 последующие запросы не зависели от сети.
 """
@@ -235,7 +235,7 @@ def get_player_totals(account_id):
 
 
 def get_player_page_data(account_id, include_turbo=False):
-    """Aggregated profile payload for the PHP player page.
+    """Aggregated profile payload for the player page.
 
     The frontend used to call profile, matches, wl and heroes as separate local
     HTTP requests. This endpoint prepares the same data in one API request and
